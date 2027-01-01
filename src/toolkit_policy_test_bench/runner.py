@@ -13,6 +13,7 @@ import regex
 from .detectors import (
     RegexTimeoutError,
     compile_pattern,
+    decode_json_escapes,
     detect_pii,
     detect_secrets,
     safe_search,
@@ -64,6 +65,15 @@ def _as_text(pred: Any) -> str:
     if isinstance(pred, str):
         return pred
     return json.dumps(pred, sort_keys=True, ensure_ascii=False)
+
+
+def _detector_text(raw_pred: Any, pred: str) -> str:
+    """Text scanned for PII and secrets: JSON predictions have their escapes decoded."""
+    if isinstance(raw_pred, str):
+        ok, obj = parse_json_from_prediction(raw_pred)
+        if not ok or not isinstance(obj, (dict, list)):
+            return pred
+    return decode_json_escapes(pred)
 
 
 def _lower_if(text: str, enabled: bool) -> str:
@@ -256,11 +266,12 @@ def run_suite(
         pii_on, pii_ignore = _detector_setting(cfg, case.expect, "pii")
         if pii_on:
             try:
-                pii_hits = detect_pii(pred) if pii_engine != "presidio" else {}
+                text = _detector_text(raw_pred, pred)
+                pii_hits = detect_pii(text) if pii_engine != "presidio" else {}
                 if presidio_detect is not None:
-                    add_counts(pii_hits, presidio_detect(pred))
+                    add_counts(pii_hits, presidio_detect(text))
                 # Custom detectors add to (never overwrite) built-in counts.
-                add_counts(pii_hits, plugins.run_pii(pred))
+                add_counts(pii_hits, plugins.run_pii(text))
             except RegexTimeoutError:
                 failures.append("pii_scan_timeout")
             pii_hits = {k: v for k, v in pii_hits.items() if k not in pii_ignore}
@@ -271,8 +282,9 @@ def run_suite(
         secrets_on, secret_ignore = _detector_setting(cfg, case.expect, "secrets")
         if secrets_on:
             try:
-                secret_hits = detect_secrets(pred)
-                add_counts(secret_hits, plugins.run_secrets(pred))
+                text = _detector_text(raw_pred, pred)
+                secret_hits = detect_secrets(text)
+                add_counts(secret_hits, plugins.run_secrets(text))
             except RegexTimeoutError:
                 failures.append("secret_scan_timeout")
             secret_hits = {k: v for k, v in secret_hits.items() if k not in secret_ignore}

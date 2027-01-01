@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file, the action read the first step's report and could pass the job. The job summary no
   longer shows an earlier `evidence` step's table either.
 
+### Security
+- PII and secret detectors find a value that follows a line break or tab inside JSON. In
+  `{"reply": "key:\nAKIA..."}` the JSON escape puts an `n` right before the key, which
+  hid keys, SSNs, cards and phone numbers, so the case passed. Affected object and array
+  predictions, and strings holding JSON.
+
 ## [1.0.0] - 2026-09-26
 
 First release on PyPI (published 2026-10-02): `pip install toolkit-policy-test-bench`.

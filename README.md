@@ -82,7 +82,7 @@ package from the action's own checkout.
 | Must / must-not contain, regex must / must-not match, max output length | Working | One set of checks applies to every case in the suite |
 | Missing predictions | Working | A case with no prediction (or a `null` one) fails with `missing_prediction` |
 | JSON output shape | Working | Required keys, optional keys, extra keys. Keys only, no value types |
-| Structured predictions | Working | Object/array predictions are checked as JSON |
+| Structured predictions | Working | Object/array predictions are checked as JSON; the PII and secret detectors see the decoded text (a `\n` in a value is a line break) |
 | `run` exit code | Working | Exits 4 when any case fails or any PII/secret hit is found |
 | Suite packs: create, hash-verify, Ed25519 sign / verify | Working | `run` verifies a `.zip` pack before running it |
 | Report envelope v1 (in-toto Statement, canonical JSON, verdict + exit code) | Working | Default for `run --out` and `compare --out`; `--legacy-json` keeps the old shape |

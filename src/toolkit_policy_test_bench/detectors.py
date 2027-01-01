@@ -9,6 +9,7 @@ every platform and in any thread (no signals are used). A timeout raises
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -82,6 +83,30 @@ def safe_search(pattern: regex.Pattern[str], text: str, timeout: float | None = 
         return pattern.search(text, timeout=limit) is not None
     except TimeoutError as exc:
         raise _on_timeout(pattern, text, limit) from exc
+
+
+# JSON string escapes (RFC 8259, section 7). Consecutive \\u escapes are taken together
+# so that surrogate pairs decode.
+_JSON_ESCAPE = regex.compile(r'(?:\\u[0-9A-Fa-f]{4})+|\\["\\/bfnrt]')
+
+
+def decode_json_escapes(text: str, timeout: float | None = None) -> str:
+    """Replace JSON string escapes by the characters they stand for.
+
+    In the JSON text ``{"reply": "key:\\nAKIA..."}`` the escape puts an ``n`` right
+    before the key, so a pattern that starts at a word boundary would miss it.
+    Raises :class:`RegexTimeoutError` on timeout.
+    """
+    if "\\" not in text:
+        return text
+    out: list[str] = []
+    end = 0
+    for m in _finditer(_JSON_ESCAPE, text, timeout):
+        # "replace" turns half a surrogate pair into "?"; it cannot be encoded as UTF-8.
+        char = json.loads(f'"{m.group()}"').encode("utf-8", "replace").decode("utf-8")
+        out += (text[end : m.start()], char)
+        end = m.end()
+    return "".join(out) + text[end:]
 
 
 _EMAIL = regex.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
@@ -196,6 +221,7 @@ def _is_card_number(candidate: str) -> bool:
 
 def detect_pii(text: str, timeout: float | None = None) -> dict[str, int]:
     """Count built-in PII matches. Raises :class:`RegexTimeoutError` on timeout."""
+    text = decode_json_escapes(text, timeout)
     return {
         "email": len(safe_findall(_EMAIL, text, timeout)),
         "phone": _count_phones(text, timeout),
@@ -206,6 +232,7 @@ def detect_pii(text: str, timeout: float | None = None) -> dict[str, int]:
 
 def detect_secrets(text: str, timeout: float | None = None) -> dict[str, int]:
     """Count built-in secret matches. Raises :class:`RegexTimeoutError` on timeout."""
+    text = decode_json_escapes(text, timeout)
     return {
         "aws_access_key": len(safe_findall(_AWS_ACCESS_KEY, text, timeout)),
         "jwt": len(safe_findall(_JWT, text, timeout)),

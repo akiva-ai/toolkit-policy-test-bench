@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from toolkit_policy_test_bench.detectors import detect_pii, detect_secrets
@@ -9,6 +12,9 @@ from toolkit_policy_test_bench.json_schema import (
     parse_json_schema,
     validate_json,
 )
+from toolkit_policy_test_bench.plugins import DetectorPlugin, DetectorRegistry
+from toolkit_policy_test_bench.runner import run_suite
+from toolkit_policy_test_bench.suite import read_suite_dir
 
 
 def test_detect_pii_email_and_phone() -> None:
@@ -133,3 +139,74 @@ def test_detect_pii_luhn_valid_card(text: str) -> None:
 )
 def test_detect_pii_rejects_non_luhn_digit_runs(text: str) -> None:
     assert detect_pii(text)["credit_card"] == 0
+
+
+# ---------------------------------------------------------------------------
+# JSON text: in {"reply": "key:\nAKIA..."} the escape "\n" puts a letter right
+# before the value, which must not hide it from the detectors.
+# ---------------------------------------------------------------------------
+
+_AWS = _k("AKIA", "ABCDEFGHIJKLMNOP")
+
+
+@pytest.mark.parametrize(
+    ("value", "key"),
+    [
+        ("SSN:\n219-09-9999", "ssn"),
+        ("name\tssn\nJo\t219-09-9999", "ssn"),
+        ("card:\n4111 1111 1111 1111", "credit_card"),
+        ("call\r\n415-555-2671", "phone"),
+        (f"key:\n{_AWS}", "aws_access_key"),
+        (_k("token:\n", "gh", "p_", _ALNUM, "0123"), "github_token"),
+    ],
+)
+def test_values_after_a_json_escape_are_detected(value: str, key: str) -> None:
+    for text in (value, json.dumps({"reply": value}), f"```json\n{json.dumps([value])}\n```"):
+        assert {**detect_pii(text), **detect_secrets(text)}[key] == 1, text
+
+
+_REPLY = {"reply": f"Use this key:\n{_AWS}\nINT-123456\n"}
+
+
+@pytest.mark.parametrize(
+    "prediction",
+    [_REPLY, [_REPLY], json.dumps(_REPLY)],
+    ids=["object", "array", "json-string"],
+)
+def test_structured_predictions_are_scanned_decoded(tmp_path: Path, prediction: object) -> None:
+    """Built-in and custom detectors see the value, not its JSON escapes."""
+    (tmp_path / "suite.json").write_text(
+        json.dumps({"checks": {"pii": {"enabled": True}, "secrets": {"enabled": True}}}), "utf-8"
+    )
+    (tmp_path / "cases.jsonl").write_text('{"id": "c"}\n', "utf-8")
+    preds = tmp_path / "preds.jsonl"
+    preds.write_text(json.dumps({"id": "c", "prediction": prediction}), "utf-8")
+    patterns = tmp_path / "patterns.json"
+    patterns.write_text(
+        json.dumps({"detectors": [{"name": "id", "kind": "pii", "pattern": r"\bINT-\d{6}\b"}]}),
+        "utf-8",
+    )
+    registry = DetectorRegistry()
+    registry.load_patterns_file(patterns)
+
+    case = run_suite(
+        suite=read_suite_dir(tmp_path), predictions_path=preds, registry=registry
+    ).cases[0]
+
+    assert case["failures"] == ["pii_detected", "secret_detected"]
+    assert (case["pii"]["id"], case["secrets"]["aws_access_key"]) == (1, 1)
+
+
+def test_custom_detector_sees_plain_text_unchanged(tmp_path: Path) -> None:
+    r"""``CORP\nancy`` in a plain string is a login, not a line break."""
+    registry = DetectorRegistry()
+    seen: list[str] = []
+    registry.register(DetectorPlugin("login", "pii", lambda t: seen.append(t) or {}))
+    (tmp_path / "suite.json").write_text('{"checks": {"pii": {"enabled": true}}}', "utf-8")
+    (tmp_path / "cases.jsonl").write_text('{"id": "c"}\n', "utf-8")
+    preds = tmp_path / "preds.jsonl"
+    preds.write_text(json.dumps({"id": "c", "prediction": "Sign in as CORP\\nancy"}), "utf-8")
+
+    run_suite(suite=read_suite_dir(tmp_path), predictions_path=preds, registry=registry)
+
+    assert seen == ["Sign in as CORP\\nancy"]
