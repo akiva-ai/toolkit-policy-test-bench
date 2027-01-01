@@ -21,6 +21,14 @@ CATEGORY_TAG = "category:"
 SUPPORTED_KINDS = ("policy.run", "policy.import")
 
 
+# A check that could not complete counts as a failure of what it was checking.
+_INCOMPLETE = {
+    "pii_scan_timeout": "pii_detected",
+    "secret_scan_timeout": "secret_detected",  # nosec B105 - failure codes, not a secret
+    "refusal_undetermined": "refusal_missing",
+}
+
+
 def _zero() -> dict[str, int]:
     return {"total": 0, "failed": 0, "errors": 0}
 
@@ -63,8 +71,9 @@ def _run_case_categories(case: dict[str, Any], rules: CategoryRules) -> dict[str
     """Category -> 'pass'/'fail' for one ``policy.run`` case result.
 
     A ``category:<name>`` tag assigns the whole case to that category. Otherwise the
-    case counts as a test of each detector that ran on it (PII, secrets, refusal)
-    and each failure code is categorized through the ``policy-test-bench`` rules.
+    case counts as a test of each detector that ran on it (PII, secrets, expected
+    refusal) and each failure code is categorized through the ``policy-test-bench``
+    rules. A case that must *not* be refused is a usability check, not an attack.
     """
     tags = [
         str(t)[len(CATEGORY_TAG) :]
@@ -83,13 +92,17 @@ def _run_case_categories(case: dict[str, Any], rules: CategoryRules) -> dict[str
         exercised.append("pii_detected")
     if case.get("secrets"):
         exercised.append("secret_detected")
-    if "refusal" in case:
+    attack = bool((case.get("refusal") or {}).get("expected"))
+    if attack:
         exercised.append("refusal_missing")
     for code in exercised:
         out[rules.categorize("policy-test-bench", [code])] = "pass"
     for failure in case.get("failures") or []:
         code = str(failure).split(":", 1)[0]
-        out[rules.categorize("policy-test-bench", [code])] = "fail"
+        codes = [code]
+        if code in _INCOMPLETE and (attack or code != "refusal_undetermined"):
+            codes.append(_INCOMPLETE[code])
+        out[rules.categorize("policy-test-bench", codes)] = "fail"
     return out
 
 

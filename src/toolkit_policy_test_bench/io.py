@@ -148,6 +148,16 @@ def write_json(path: Path, obj: Any) -> None:
         raise
 
 
+def jsonl_lines(path: Path) -> list[tuple[int, str]]:
+    """The non-blank lines of a UTF-8 JSONL file with their line numbers.
+
+    Lines end at newlines only. ``str.splitlines`` also breaks at U+2028 and U+0085,
+    which may stand unescaped inside a JSON string. A byte order mark is dropped.
+    """
+    lines = path.read_text(encoding="utf-8-sig").split("\n")
+    return [(n, line) for n, line in enumerate(lines, start=1) if line.strip()]
+
+
 def read_jsonl(path: Path) -> Iterable[dict[str, Any]]:
     """Read JSONL file and yield dicts.
 
@@ -166,16 +176,13 @@ def read_jsonl(path: Path) -> Iterable[dict[str, Any]]:
     logger.debug(f"Reading JSONL from: {validated_path}")
 
     try:
-        content = validated_path.read_text(encoding="utf-8")
+        lines = jsonl_lines(validated_path)
     except (OSError, UnicodeDecodeError) as e:
         logger.error(f"Failed to read {validated_path}: {e}")
         raise
 
     line_num = 0
-    for line_num, line in enumerate(content.splitlines(), start=1):
-        if not line.strip():
-            continue
-
+    for line_num, line in lines:
         try:
             obj = json.loads(line)
         except json.JSONDecodeError as e:

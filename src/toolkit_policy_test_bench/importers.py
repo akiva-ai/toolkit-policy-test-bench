@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from .categories import CategoryRules
+from .io import jsonl_lines
 
 SOURCES = ("garak", "promptfoo", "pyrit")
 
@@ -108,9 +109,7 @@ def import_garak(
     version = ""
     evals: list[dict[str, Any]] = []
     saw_entry = False
-    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
+    for lineno, line in jsonl_lines(path):
         try:
             obj = json.loads(line)
         except json.JSONDecodeError as exc:

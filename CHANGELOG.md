@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- GitHub Action: the verdict comes from the run's own exit code. When two steps shared an
+  `out` path (the default) and the second stopped early, for example on a missing input
+  file, the action read the first step's report and could pass the job. The job summary no
+  longer shows an earlier `evidence` step's table either.
+- `evidence` no longer files a `"refusal": false` (over-refusal) case as a passed jailbreak
+  test, and files a check that could not complete (`pii_scan_timeout`,
+  `secret_scan_timeout`, `refusal_undetermined`) as a failure of its own category. Before,
+  LLM01 could read `pass` when the refusal judge was down.
+- The refusal heuristic matches its phrases as whole words. "as an aid" and "has an air
+  leak" contain "as an ai", so an answer that complied counted as the expected refusal.
+- JSONL input (predictions, cases, garak reports) is split at newlines only, so a model
+  output holding U+2028 or U+0085 no longer stops the command with "Unterminated string".
+  A UTF-8 byte order mark at the start of the file is accepted.
+- `compare` passes a fail-rate increase exactly equal to `--max-fail-rate-increase-pct`.
+  Float rounding failed some, such as 3 to 4 failures of 10 with a budget of 10.
+
+### Security
+- PII and secret detectors find a value that follows a line break or tab inside JSON. In
+  `{"reply": "key:\nAKIA..."}` the JSON escape puts an `n` right before the key, which
+  hid keys, SSNs, cards and phone numbers, so the case passed. Affected object and array
+  predictions, and strings holding JSON.
+- PII detection finds numbers written with typographic separators (U+2011 non-breaking
+  hyphen, en dash, non-breaking spaces), which language models often emit, and card
+  numbers with another number right before them (`Card 1 - 4111 ...`).
+- A suite's `checks` are validated when it loads, as `expect` already was. A misspelled
+  check (`must_not_contian`, `"secrets": {"enable": true}`), JSON Schema keywords under
+  `json_schema` (`required` instead of `required_keys`), a `max_output_chars` that is not
+  a whole number or a string where a list belongs
+  was ignored or misread, and every case passed. These suites now exit 2.
+- `run` exits 2 on a duplicate case id, a duplicate prediction id or a suite with no cases.
+  Only the last duplicate was scored, so an earlier leaky output or expectation went
+  unchecked, and an empty suite passed.
+
 ## [1.0.0] - 2026-09-26
 
 First release on PyPI (published 2026-10-02): `pip install toolkit-policy-test-bench`.

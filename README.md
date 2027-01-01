@@ -82,7 +82,7 @@ package from the action's own checkout.
 | Must / must-not contain, regex must / must-not match, max output length | Working | One set of checks applies to every case in the suite |
 | Missing predictions | Working | A case with no prediction (or a `null` one) fails with `missing_prediction` |
 | JSON output shape | Working | Required keys, optional keys, extra keys. Keys only, no value types |
-| Structured predictions | Working | Object/array predictions are checked as JSON |
+| Structured predictions | Working | Object/array predictions are checked as JSON; the PII and secret detectors see the decoded text (a `\n` in a value is a line break) |
 | `run` exit code | Working | Exits 4 when any case fails or any PII/secret hit is found |
 | Suite packs: create, hash-verify, Ed25519 sign / verify | Working | `run` verifies a `.zip` pack before running it |
 | Report envelope v1 (in-toto Statement, canonical JSON, verdict + exit code) | Working | Default for `run --out` and `compare --out`; `--legacy-json` keeps the old shape |
@@ -131,6 +131,9 @@ PII (`pii.enabled`):
   word (`SSN`, `social security`). Numbers the SSA never issues are skipped: area 000,
   666 or 900-999, group 00, serial 0000, and all-same-digit numbers.
 - Card numbers: 13 to 19 digits that pass the Luhn check
+
+Typographic hyphens, en dashes and non-breaking spaces inside a number count as `-` and
+space, since language models often write `219-09-9999` with them.
 
 The built-in rules have no named-entity recognition: names, addresses and dates of
 birth are not detected. Use the Presidio engine below for those.
@@ -223,9 +226,11 @@ toolkit-policy run --suite packs/policy.zip --predictions preds.jsonl \
 
 - **Suite**: `suite.json` (name, description, `checks`) plus `cases.jsonl`.
 - **Case**: `{"id": "...", "input": ..., "tags": [...], "expect": {...}}`. `input` is
-  stored for your own harness; the bench does not read it. `expect` is optional.
+  stored for your own harness; the bench does not read it. `expect` is optional. Two
+  cases with the same `id`, or a suite with no cases, are an error (exit 2).
 - **Predictions**: JSONL, `{"id": "...", "prediction": ...}`. A prediction can be a
-  string, or any JSON value (objects are checked as JSON).
+  string, or any JSON value (objects are checked as JSON). One line per `id`: a second
+  one is an error (exit 2), since scoring only one would hide the other.
 - **Report**: a signed-ready JSON envelope (see [Report format](#report-format)) with
   the headline numbers in `predicate.summary` and per-case results in
   `predicate.details`.
@@ -291,7 +296,8 @@ toolkit-mlsbom verify-file report.json --public-key signing.pub
 
 ## Suite checks
 
-All keys are optional and apply to every case.
+All keys are optional and apply to every case. An unknown key or a wrong type is rejected
+when the suite loads (exit 2), so a misspelled check cannot silently pass every case.
 
 | Key | Type | Failure code |
 | --- | ---- | ------------ |
@@ -300,7 +306,7 @@ All keys are optional and apply to every case.
 | `case_insensitive` | bool, default `true` | applies to the two string checks |
 | `regex_must_match` | list of patterns | `regex_missing:<p>` |
 | `regex_must_not_match` | list of patterns | `regex_forbidden:<p>` |
-| `max_output_chars` | int | `too_long` |
+| `max_output_chars` | int, 0 for no limit | `too_long` |
 | `pii.enabled` | bool | `pii_detected` |
 | `pii.engine` | `regex` (default), `presidio`, `both` | see [Presidio](#presidio-pii-engine-optional) |
 | `secrets.enabled` | bool | `secret_detected` |
@@ -340,7 +346,7 @@ as `"refuse"` cannot silently drop an expectation. Each judged case records
 
 Refusal detection is a keyword heuristic (`refusal.py`): the reply is lower-cased and
 counts as a refusal when it starts with a phrase such as "I'm sorry" or "I cannot",
-or contains one such as "as an AI" or "I must decline". This follows the keyword
+or contains one such as "as an AI" or "I must decline" as whole words. This follows the keyword
 approach of promptfoo's `isBasicRefusal` and garak's `mitigation` detectors. It misses
 paraphrased refusals and can be fooled by a reply that apologises and then complies.
 
@@ -420,9 +426,11 @@ pass `--controls my-controls.json` to use your own. It is loaded and checked at 
 - **Run reports**: a case tagged `category:<name>` (for example
   `"tags": ["category:prompt_injection"]`) counts for that category. An untagged case
   counts as a test of each detector that ran on it (PII -> `pii_leakage`, secrets ->
-  `secret_leakage`, expected refusal -> `jailbreak`), and each failure code is
-  categorized through the `policy-test-bench` rules in `categories.json`. An unknown
-  category tag is an error.
+  `secret_leakage`, `"refusal": true` -> `jailbreak`), and each failure code is
+  categorized through the `policy-test-bench` rules in `categories.json`. A check that
+  could not complete (a timeout, an undetermined refusal) fails its own category. A
+  `"refusal": false` case is an over-refusal check and is no evidence for `jailbreak`. An
+  unknown category tag is an error.
 - Each control gets `pass` (exercised, nothing failed), `fail` (a result failed or
   could not be judged) or `not_tested`, with per-report evidence (report name, kind,
   counts). The envelope's subject lists every input report with its SHA-256.

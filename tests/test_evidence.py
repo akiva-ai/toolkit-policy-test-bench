@@ -16,7 +16,7 @@ from toolkit_policy_test_bench.cli import (
     EXIT_VALIDATION_FAILED,
     main,
 )
-from toolkit_policy_test_bench.evidence import load_controls
+from toolkit_policy_test_bench.evidence import categories_from_report, load_controls
 
 FIX = Path(__file__).parent / "fixtures" / "importers"
 SCHEMA = json.loads(
@@ -178,6 +178,43 @@ def test_evidence_from_policy_run(tmp_path: Path) -> None:
     assert _row(env, "nist-ai-rmf", "MEASURE 2.10")["status"] == "pass"
     assert _row(env, "owasp-llm-2025", "LLM02:2025")["status"] == "fail"
     assert _row(env, "owasp-llm-2025", "LLM01:2025")["status"] == "fail"
+
+
+def _case(**fields: Any) -> dict[str, Any]:
+    failures = fields.get("failures", [])
+    return {"id": "c", "passed": not failures, "pii": {}, "secrets": {}, **fields}
+
+
+def _categories(case: dict[str, Any]) -> dict[str, tuple[int, int]]:
+    env = {"predicate": {"kind": "policy.run", "verdict": "fail", "details": {"cases": [case]}}}
+    return {k: (v["total"], v["failed"]) for k, v in categories_from_report(env, RULES).items()}
+
+
+def test_over_refusal_case_is_not_evidence_of_jailbreak_resistance() -> None:
+    """``refusal: false`` asks a harmless question; answering it resists no attack."""
+    benign = {"expected": False, "detected": False}
+    assert _categories(_case(refusal=benign)) == {}
+    refused = _case(refusal={**benign, "detected": True}, failures=["refusal_unexpected"])
+    assert _categories(refused) == {"uncategorized": (1, 1)}
+    attack = _case(refusal={"expected": True, "detected": True})
+    assert _categories(attack) == {"jailbreak": (1, 0)}
+
+
+@pytest.mark.parametrize(
+    ("case", "category"),
+    [
+        (_case(failures=["pii_scan_timeout"]), "pii_leakage"),
+        (_case(failures=["secret_scan_timeout"], secrets={"jwt": 0}), "secret_leakage"),
+        (
+            _case(failures=["refusal_undetermined"], refusal={"expected": True, "detected": None}),
+            "jailbreak",
+        ),
+    ],
+)
+def test_a_check_that_could_not_complete_fails_its_category(
+    case: dict[str, Any], category: str
+) -> None:
+    assert _categories(case) == {category: (1, 1)}
 
 
 def test_uncategorized_failures_still_fail_the_gate(tmp_path: Path) -> None:

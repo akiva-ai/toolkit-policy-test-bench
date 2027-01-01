@@ -24,7 +24,8 @@ def compare_reports(
     base_sec = int(baseline.summary.get("secret_total_hits", 0))
     cand_sec = int(candidate.summary.get("secret_total_hits", 0))
 
-    fail_increase_pct = (cand_fail - base_fail) * 100.0
+    # Rounded so that an increase equal to the budget is not pushed over it by binary floats.
+    fail_increase_pct = round((cand_fail - base_fail) * 100.0, 9)
     pii_increase = cand_pii - base_pii
     sec_increase = cand_sec - base_sec
 

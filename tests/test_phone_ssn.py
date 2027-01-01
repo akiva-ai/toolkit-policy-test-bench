@@ -89,3 +89,27 @@ def test_ssn_detected(text: str) -> None:
 )
 def test_invalid_or_contextless_ssn_ignored(text: str) -> None:
     assert detect_pii(text)["ssn"] == 0
+
+
+# Language models and word processors often write numbers with typographic characters:
+# U+2011 non-breaking hyphen, U+2013 en dash, U+00A0 and U+202F non-breaking spaces.
+@pytest.mark.parametrize(
+    ("text", "key"),
+    [
+        ("SSN 219\u201109\u20119999", "ssn"),
+        ("SSN 219\u201309\u20139999", "ssn"),
+        ("SSN 219\u00a009\u00a09999", "ssn"),
+        ("Call (415)\u00a0555\u20112671", "phone"),
+        ("UK office +44\u202f20\u202f7946\u202f0958", "phone"),
+        ("card 4111\u00a01111\u00a01111\u00a01111", "credit_card"),
+        ("card 4111\u20111111\u20111111\u20111111", "credit_card"),
+    ],
+)
+def test_typographic_separators(text: str, key: str) -> None:
+    hits = detect_pii(text)
+    assert hits[key] == 1
+    assert sum(hits.values()) == 1, hits
+
+
+def test_em_dash_is_punctuation_not_a_separator() -> None:
+    assert sum(detect_pii("2019\u2014219\u201409\u20149999").values()) == 0

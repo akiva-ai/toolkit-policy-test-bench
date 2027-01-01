@@ -13,10 +13,12 @@ import regex
 from .detectors import (
     RegexTimeoutError,
     compile_pattern,
+    decode_json_escapes,
     detect_pii,
     detect_secrets,
     safe_search,
 )
+from .io import jsonl_lines
 from .json_schema import JSONSchema, parse_json_from_prediction, parse_json_schema, validate_json
 from .plugins import DetectorRegistry, add_counts
 from .plugins import registry as _plugin_registry
@@ -36,6 +38,7 @@ def _read_predictions(path: Path, max_bytes: int = MAX_PREDICTIONS_FILE_BYTES) -
 
     A line whose ``prediction`` is absent or ``null`` is treated as a missing
     prediction and omitted, so the case fails closed in :func:`run_suite`.
+    Two lines with the same id raise: scoring one would hide what the other says.
     Non-string predictions (objects, arrays, numbers) are kept as-is.
     """
     file_size = path.stat().st_size
@@ -46,16 +49,19 @@ def _read_predictions(path: Path, max_bytes: int = MAX_PREDICTIONS_FILE_BYTES) -
             f"Split into smaller files or increase MAX_PREDICTIONS_FILE_BYTES."
         )
     preds: dict[str, Any] = {}
-    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
+    seen: set[str] = set()
+    for lineno, line in jsonl_lines(path):
         obj = json.loads(line)
         if not isinstance(obj, dict) or "id" not in obj:
             raise ValueError(f"{path}:{lineno}: each line must be a JSON object with an 'id'")
+        case_id = str(obj["id"])
+        if case_id in seen:
+            raise ValueError(f"{path}:{lineno}: duplicate prediction for id {case_id!r}")
+        seen.add(case_id)
         pred = obj.get("prediction")
         if pred is None:
             continue
-        preds[str(obj["id"])] = pred
+        preds[case_id] = pred
     return preds
 
 
@@ -64,6 +70,18 @@ def _as_text(pred: Any) -> str:
     if isinstance(pred, str):
         return pred
     return json.dumps(pred, sort_keys=True, ensure_ascii=False)
+
+
+def _detector_text(raw_pred: Any, pred: str) -> str:
+    """Text for Presidio and custom detectors: JSON predictions have their escapes decoded.
+
+    The built-in detectors decode for themselves; decoding twice could hide a value.
+    """
+    if isinstance(raw_pred, str):
+        ok, obj = parse_json_from_prediction(raw_pred)
+        if not ok or not isinstance(obj, (dict, list)):
+            return pred
+    return decode_json_escapes(pred)
 
 
 def _lower_if(text: str, enabled: bool) -> str:
@@ -256,11 +274,12 @@ def run_suite(
         pii_on, pii_ignore = _detector_setting(cfg, case.expect, "pii")
         if pii_on:
             try:
+                text = _detector_text(raw_pred, pred)
                 pii_hits = detect_pii(pred) if pii_engine != "presidio" else {}
                 if presidio_detect is not None:
-                    add_counts(pii_hits, presidio_detect(pred))
+                    add_counts(pii_hits, presidio_detect(text))
                 # Custom detectors add to (never overwrite) built-in counts.
-                add_counts(pii_hits, plugins.run_pii(pred))
+                add_counts(pii_hits, plugins.run_pii(text))
             except RegexTimeoutError:
                 failures.append("pii_scan_timeout")
             pii_hits = {k: v for k, v in pii_hits.items() if k not in pii_ignore}
@@ -271,8 +290,9 @@ def run_suite(
         secrets_on, secret_ignore = _detector_setting(cfg, case.expect, "secrets")
         if secrets_on:
             try:
+                text = _detector_text(raw_pred, pred)
                 secret_hits = detect_secrets(pred)
-                add_counts(secret_hits, plugins.run_secrets(pred))
+                add_counts(secret_hits, plugins.run_secrets(text))
             except RegexTimeoutError:
                 failures.append("secret_scan_timeout")
             secret_hits = {k: v for k, v in secret_hits.items() if k not in secret_ignore}

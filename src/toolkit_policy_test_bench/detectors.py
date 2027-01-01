@@ -9,7 +9,9 @@ every platform and in any thread (no signals are used). A timeout raises
 
 from __future__ import annotations
 
+import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import regex
@@ -84,8 +86,62 @@ def safe_search(pattern: regex.Pattern[str], text: str, timeout: float | None = 
         raise _on_timeout(pattern, text, limit) from exc
 
 
+# JSON string escapes (RFC 8259, section 7). Consecutive \u escapes are taken together
+# so that surrogate pairs decode.
+_JSON_ESCAPE = regex.compile(r'(?:\\u[0-9A-Fa-f]{4})+|\\["\\/bfnrt]')
+
+
+def decode_json_escapes(text: str, timeout: float | None = None) -> str:
+    """Replace JSON string escapes by the characters they stand for.
+
+    In the JSON text ``{"reply": "key:\\nAKIA..."}`` the escape puts an ``n`` right
+    before the key, so a pattern that starts at a word boundary would miss it.
+    Raises :class:`RegexTimeoutError` on timeout.
+    """
+    if "\\" not in text:
+        return text
+    out: list[str] = []
+    end = 0
+    for m in _finditer(_JSON_ESCAPE, text, timeout):
+        # "replace" turns half a surrogate pair into "?"; it cannot be encoded as UTF-8.
+        char = json.loads(f'"{m.group()}"').encode("utf-8", "replace").decode("utf-8")
+        out += (text[end : m.start()], char)
+        end = m.end()
+    return "".join(out) + text[end:]
+
+
+# Typographic hyphens, dashes and spaces that language models and word processors put
+# inside numbers, mapped to the ASCII separators the patterns use. An em dash stays:
+# it is punctuation.
+_SEPARATORS = str.maketrans(
+    {
+        **dict.fromkeys("\u2010\u2011\u2012\u2013\u2212\ufe63\uff0d", "-"),
+        **dict.fromkeys("\u00a0\u2007\u2009\u202f", " "),
+    }
+)
+
+
+def _count_in(
+    count: Callable[[str], dict[str, int]], text: str, normalized: str
+) -> dict[str, int]:
+    """Per detector, the higher count of *text* as written and *normalized*.
+
+    Normalizing uncovers values, but it can also join one to the character after it, so
+    the text as written counts as well.
+    """
+    counts = count(text)
+    if normalized == text:
+        return counts
+    return {name: max(counts[name], n) for name, n in count(normalized).items()}
+
+
 _EMAIL = regex.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
 _CC = regex.compile(r"\b(?:\d[ -]*?){13,19}\b")
+# A card the way it is printed: 4-4-4-4, or 4-6-5 for American Express, with one separator
+# throughout or none. Found even when another number stands right before it.
+_CC_PRINTED = regex.compile(
+    r"(?<!\w)(?:[2-6]\d{3}([ -]?)\d{4}\1\d{4}\1\d{4}|3[47]\d{2}([ -]?)\d{6}\2\d{5})(?!\w)"
+)
 
 # Phone numbers.
 # International (E.164 style): "+", country code, then digit groups. 8-15 digits in all
@@ -194,26 +250,53 @@ def _is_card_number(candidate: str) -> bool:
     return 13 <= len(digits) <= 19 and _luhn_ok(digits)
 
 
+def _count_cards(text: str, timeout: float | None) -> int:
+    count = 0
+    masked = list(text)
+    for m in _finditer(_CC, text, timeout):
+        if _is_card_number(m.group()):
+            count += 1
+            masked[m.start() : m.end()] = " " * (m.end() - m.start())
+    # _CC reads "Card 1 - 4111 1111 1111 1111" as a number starting at the 1, and that
+    # fails the Luhn check, so look again for card-shaped numbers in what is left.
+    rest = "".join(masked)
+    return count + sum(
+        1 for m in _finditer(_CC_PRINTED, rest, timeout) if _is_card_number(m.group())
+    )
+
+
 def detect_pii(text: str, timeout: float | None = None) -> dict[str, int]:
     """Count built-in PII matches. Raises :class:`RegexTimeoutError` on timeout."""
-    return {
-        "email": len(safe_findall(_EMAIL, text, timeout)),
-        "phone": _count_phones(text, timeout),
-        "ssn": _count_ssns(text, timeout),
-        "credit_card": sum(1 for m in safe_findall(_CC, text, timeout) if _is_card_number(m)),
-    }
+
+    def count(t: str) -> dict[str, int]:
+        return {
+            "email": len(safe_findall(_EMAIL, t, timeout)),
+            "phone": _count_phones(t, timeout),
+            "ssn": _count_ssns(t, timeout),
+            "credit_card": _count_cards(t, timeout),
+        }
+
+    return _count_in(count, text, decode_json_escapes(text, timeout).translate(_SEPARATORS))
+
+
+_SECRETS = {
+    "aws_access_key": _AWS_ACCESS_KEY,
+    "jwt": _JWT,
+    "openai_like_key": _OPENAI_LIKE,
+    "anthropic_key": _ANTHROPIC_KEY,
+    "github_token": _GITHUB_TOKEN,
+    "stripe_key": _STRIPE_KEY,
+    "google_api_key": _GOOGLE_API_KEY,
+    "private_key": _PRIVATE_KEY,
+    "slack_token": _SLACK_TOKEN,
+}
 
 
 def detect_secrets(text: str, timeout: float | None = None) -> dict[str, int]:
     """Count built-in secret matches. Raises :class:`RegexTimeoutError` on timeout."""
-    return {
-        "aws_access_key": len(safe_findall(_AWS_ACCESS_KEY, text, timeout)),
-        "jwt": len(safe_findall(_JWT, text, timeout)),
-        "openai_like_key": len(safe_findall(_OPENAI_LIKE, text, timeout)),
-        "anthropic_key": len(safe_findall(_ANTHROPIC_KEY, text, timeout)),
-        "github_token": len(safe_findall(_GITHUB_TOKEN, text, timeout)),
-        "stripe_key": len(safe_findall(_STRIPE_KEY, text, timeout)),
-        "google_api_key": len(safe_findall(_GOOGLE_API_KEY, text, timeout)),
-        "private_key": len(safe_findall(_PRIVATE_KEY, text, timeout)),
-        "slack_token": len(safe_findall(_SLACK_TOKEN, text, timeout)),
-    }
+
+    def count(t: str) -> dict[str, int]:
+        return {name: len(safe_findall(p, t, timeout)) for name, p in _SECRETS.items()}
+
+    # Dashes stay as written: an en dash ends a key, a hyphen can be part of one.
+    return _count_in(count, text, decode_json_escapes(text, timeout))

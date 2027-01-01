@@ -331,6 +331,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         logger.info(f"Loaded suite: {suite.name}")
     except (ValueError, FileNotFoundError, PermissionError) as e:
         return error(EXIT_CLI_ERROR, f"Failed to load suite: {e}")
+    if not suite.cases:
+        return error(EXIT_CLI_ERROR, f"Suite {suite.name!r} has no cases; nothing to check")
 
     registry = None
     if pattern_paths:

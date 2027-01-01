@@ -5,6 +5,7 @@ from pathlib import Path
 
 from toolkit_policy_test_bench.compare import CompareBudget, compare_reports
 from toolkit_policy_test_bench.pack import create_pack, load_suite_from_path
+from toolkit_policy_test_bench.report import PolicyReport
 from toolkit_policy_test_bench.runner import run_suite
 
 
@@ -83,3 +84,17 @@ def test_pack_run_and_compare(tmp_path: Path) -> None:
         ),
     )
     assert result["passed"] is False
+
+
+def test_fail_rate_increase_equal_to_the_budget_passes() -> None:
+    """3 to 4 failures of 10 is +10 points, though (0.4 - 0.3) * 100 > 10 in binary."""
+    counts = {"pii_total_hits": 0, "secret_total_hits": 0}
+    baseline = PolicyReport(suite={}, summary={"fail_rate": 0.3, **counts}, cases=[])
+    candidate = PolicyReport(suite={}, summary={"fail_rate": 0.4, **counts}, cases=[])
+
+    def passes(pct: float) -> bool:
+        budget = CompareBudget(max_fail_rate_increase_pct=pct)
+        return compare_reports(baseline=baseline, candidate=candidate, budget=budget)["passed"]
+
+    assert passes(10.0)
+    assert not passes(9.999)

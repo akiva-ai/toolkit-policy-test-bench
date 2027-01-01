@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from .io import jsonl_lines
 
 
 @dataclass(frozen=True)
@@ -18,6 +21,52 @@ class PolicyCase:
 _EXPECT_LIST_KEYS = ("must_contain", "must_not_contain", "regex_must_match", "regex_must_not_match")
 _EXPECT_DETECTOR_KEYS = ("pii", "secrets")
 EXPECT_KEYS = frozenset(("refusal", *_EXPECT_LIST_KEYS, *_EXPECT_DETECTOR_KEYS))
+
+
+# Suite-level checks: nested options by key. ``presidio_settings`` checks the Presidio ones.
+_CHECK_OPTIONS: dict[str, tuple[str, ...]] = {
+    "pii": ("enabled", "engine", "presidio_model", "language", "entities", "score_threshold"),
+    "secrets": ("enabled",),
+    "json_schema": ("required_keys", "optional_keys", "allow_extra_keys"),
+}
+CHECK_KEYS = frozenset(
+    (*_EXPECT_LIST_KEYS, "case_insensitive", "max_output_chars", *_CHECK_OPTIONS)
+)
+_STRING_LISTS = frozenset((*_EXPECT_LIST_KEYS, "required_keys", "optional_keys"))
+_BOOLEANS = frozenset(("enabled", "case_insensitive", "allow_extra_keys"))
+
+
+def _validate_keys(where: str, obj: Any, allowed: Iterable[str]) -> None:
+    if not isinstance(obj, dict):
+        raise ValueError(f"{where} must be an object")
+    unknown = sorted(set(obj) - set(allowed))
+    if unknown:
+        raise ValueError(f"{where} has unknown keys {unknown}; allowed: {sorted(allowed)}")
+    for key, value in obj.items():
+        if key in _BOOLEANS and not isinstance(value, bool):
+            raise ValueError(f"{where}.{key} must be true or false")
+        if key in _STRING_LISTS and (
+            not isinstance(value, list) or not all(isinstance(x, str) for x in value)
+        ):
+            raise ValueError(f"{where}.{key} must be a list of strings")
+
+
+def validate_checks(checks: Any) -> dict[str, Any]:
+    """Validate a suite's ``checks`` object. Unknown keys or wrong types raise.
+
+    As for ``expect``, this fails closed: a misspelled check, or JSON Schema keywords
+    under ``json_schema``, would otherwise be ignored and every case would pass.
+    """
+    if checks is None:
+        return {}
+    _validate_keys("checks", checks, CHECK_KEYS)
+    limit = checks.get("max_output_chars")
+    if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool) or limit < 0):
+        raise ValueError("checks.max_output_chars must be a whole number, 0 or more")
+    for key, options in _CHECK_OPTIONS.items():
+        if checks.get(key) is not None:
+            _validate_keys(f"checks.{key}", checks[key], options)
+    return dict(checks)
 
 
 def validate_expect(case_id: str, expect: Any) -> dict[str, Any]:
@@ -84,14 +133,16 @@ def read_suite_dir(suite_dir: Path) -> PolicySuite:
     name = str(meta.get("name", "unnamed"))
     description = str(meta.get("description", ""))
     created_at = str(meta.get("created_at", ""))
-    checks = dict(meta.get("checks") or {})
+    checks = validate_checks(meta.get("checks"))
 
     cases: list[PolicyCase] = []
-    for line in (suite_dir / "cases.jsonl").read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
+    seen: set[str] = set()
+    for _, line in jsonl_lines(suite_dir / "cases.jsonl"):
         obj = json.loads(line)
         case_id = str(obj["id"])
+        if case_id in seen:
+            raise ValueError(f"cases.jsonl: duplicate case id {case_id!r}")
+        seen.add(case_id)
         cases.append(
             PolicyCase(
                 id=case_id,
