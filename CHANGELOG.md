@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   LLM01 could read `pass` when the refusal judge was down.
 - The refusal heuristic matches its phrases as whole words. "as an aid" and "has an air
   leak" contain "as an ai", so an answer that complied counted as the expected refusal.
+- JSONL input (predictions, cases, garak reports) is split at newlines only, so a model
+  output holding U+2028 or U+0085 no longer stops the command with "Unterminated string".
+  A UTF-8 byte order mark at the start of the file is accepted.
 
 ### Security
 - PII and secret detectors find a value that follows a line break or tab inside JSON. In

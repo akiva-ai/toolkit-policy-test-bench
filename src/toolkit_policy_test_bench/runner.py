@@ -18,6 +18,7 @@ from .detectors import (
     detect_secrets,
     safe_search,
 )
+from .io import jsonl_lines
 from .json_schema import JSONSchema, parse_json_from_prediction, parse_json_schema, validate_json
 from .plugins import DetectorRegistry, add_counts
 from .plugins import registry as _plugin_registry
@@ -49,9 +50,7 @@ def _read_predictions(path: Path, max_bytes: int = MAX_PREDICTIONS_FILE_BYTES) -
         )
     preds: dict[str, Any] = {}
     seen: set[str] = set()
-    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
+    for lineno, line in jsonl_lines(path):
         obj = json.loads(line)
         if not isinstance(obj, dict) or "id" not in obj:
             raise ValueError(f"{path}:{lineno}: each line must be a JSON object with an 'id'")

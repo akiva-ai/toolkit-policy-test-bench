@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .io import jsonl_lines
+
 
 @dataclass(frozen=True)
 class PolicyCase:
@@ -132,9 +134,7 @@ def read_suite_dir(suite_dir: Path) -> PolicySuite:
 
     cases: list[PolicyCase] = []
     seen: set[str] = set()
-    for line in (suite_dir / "cases.jsonl").read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
+    for _, line in jsonl_lines(suite_dir / "cases.jsonl"):
         obj = json.loads(line)
         case_id = str(obj["id"])
         if case_id in seen:

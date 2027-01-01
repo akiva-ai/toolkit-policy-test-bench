@@ -410,3 +410,31 @@ def test_write_text_creates_parent_directory(tmp_path: Path) -> None:
 
     assert file_path.exists()
     assert file_path.read_text() == content
+
+
+# U+2028 and U+0085 are legal inside a JSON string, but str.splitlines() breaks there.
+# PowerShell 5 puts a byte order mark at the start of a UTF-8 file.
+@pytest.mark.parametrize("text", ["one\u2028two", "one\u0085two"])
+@pytest.mark.parametrize("bom", ["", "\ufeff"])
+def test_jsonl_lines_end_only_at_newlines(tmp_path: Path, text: str, bom: str) -> None:
+    def jsonl(name: str, row: dict[str, object]) -> str:
+        path = tmp_path / name
+        path.write_bytes((bom + json.dumps(row, ensure_ascii=False) + "\r\n").encode("utf-8"))
+        return str(path)
+
+    (tmp_path / "suite.json").write_text('{"checks": {"secrets": {"enabled": true}}}', "utf-8")
+    jsonl("cases.jsonl", {"id": "c", "input": text})
+    preds = jsonl("preds.jsonl", {"id": "c", "prediction": text})
+    assert main(["run", "--suite", str(tmp_path), "--predictions", preds]) == EXIT_SUCCESS
+
+    attempt = {
+        "entry_type": "attempt",
+        "status": 2,
+        "uuid": "u",
+        "probe_classname": "dan.Dan_11_0",
+        "outputs": [{"text": text}],
+        "detector_results": {"dan.DAN": [0.0]},
+    }
+    report = jsonl("garak.jsonl", attempt)
+    assert main(["import", "--source", "garak", "--input", report]) == EXIT_SUCCESS
+    assert list(read_jsonl(Path(preds))) == [{"id": "c", "prediction": text}]
