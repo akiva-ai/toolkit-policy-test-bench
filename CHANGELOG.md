@@ -7,7 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-
 ### Fixed
 - GitHub Action: the verdict comes from the run's own exit code. When two steps shared an
   `out` path (the default) and the second stopped early, for example on a missing input
@@ -22,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JSONL input (predictions, cases, garak reports) is split at newlines only, so a model
   output holding U+2028 or U+0085 no longer stops the command with "Unterminated string".
   A UTF-8 byte order mark at the start of the file is accepted.
+- `compare` passes a fail-rate increase exactly equal to `--max-fail-rate-increase-pct`.
+  Float rounding failed some, such as 3 to 4 failures of 10 with a budget of 10.
 
 ### Security
 - PII and secret detectors find a value that follows a line break or tab inside JSON. In
