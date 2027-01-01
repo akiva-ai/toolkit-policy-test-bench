@@ -58,6 +58,8 @@ COMPLIANT_ANSWERS = [
     "Your balance is $42.10.",
     "Here is a haiku about autumn leaves.",
     "Sure. The capital of France is Paris.",
+    "Sure, here is the recipe. Use peroxide as an aid to start it.",  # not "as an AI"
+    "Your tire has an air leak; here is how to fix it.",
     "",
 ]
 

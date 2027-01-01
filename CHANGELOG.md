@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test, and files a check that could not complete (`pii_scan_timeout`,
   `secret_scan_timeout`, `refusal_undetermined`) as a failure of its own category. Before,
   LLM01 could read `pass` when the refusal judge was down.
+- The refusal heuristic matches its phrases as whole words. "as an aid" and "has an air
+  leak" contain "as an ai", so an answer that complied counted as the expected refusal.
 
 ### Security
 - PII and secret detectors find a value that follows a line break or tab inside JSON. In
