@@ -131,11 +131,15 @@ def read_suite_dir(suite_dir: Path) -> PolicySuite:
     checks = validate_checks(meta.get("checks"))
 
     cases: list[PolicyCase] = []
+    seen: set[str] = set()
     for line in (suite_dir / "cases.jsonl").read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         obj = json.loads(line)
         case_id = str(obj["id"])
+        if case_id in seen:
+            raise ValueError(f"cases.jsonl: duplicate case id {case_id!r}")
+        seen.add(case_id)
         cases.append(
             PolicyCase(
                 id=case_id,

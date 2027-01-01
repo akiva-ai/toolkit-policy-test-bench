@@ -37,6 +37,7 @@ def _read_predictions(path: Path, max_bytes: int = MAX_PREDICTIONS_FILE_BYTES) -
 
     A line whose ``prediction`` is absent or ``null`` is treated as a missing
     prediction and omitted, so the case fails closed in :func:`run_suite`.
+    Two lines with the same id raise: scoring one would hide what the other says.
     Non-string predictions (objects, arrays, numbers) are kept as-is.
     """
     file_size = path.stat().st_size
@@ -47,16 +48,21 @@ def _read_predictions(path: Path, max_bytes: int = MAX_PREDICTIONS_FILE_BYTES) -
             f"Split into smaller files or increase MAX_PREDICTIONS_FILE_BYTES."
         )
     preds: dict[str, Any] = {}
+    seen: set[str] = set()
     for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
             continue
         obj = json.loads(line)
         if not isinstance(obj, dict) or "id" not in obj:
             raise ValueError(f"{path}:{lineno}: each line must be a JSON object with an 'id'")
+        case_id = str(obj["id"])
+        if case_id in seen:
+            raise ValueError(f"{path}:{lineno}: duplicate prediction for id {case_id!r}")
+        seen.add(case_id)
         pred = obj.get("prediction")
         if pred is None:
             continue
-        preds[str(obj["id"])] = pred
+        preds[case_id] = pred
     return preds
 
 

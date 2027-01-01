@@ -1,4 +1,4 @@
-"""Fail-closed behaviour: missing and structured predictions, unusable checks."""
+"""Fail-closed behaviour: missing, duplicate and structured predictions, unusable checks."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from toolkit_policy_test_bench.cli import EXIT_CLI_ERROR, main
 from toolkit_policy_test_bench.runner import run_suite
 from toolkit_policy_test_bench.suite import read_suite_dir
 
@@ -167,3 +168,28 @@ def test_every_documented_suite_check_is_accepted(tmp_path: Path) -> None:
         "json_schema": {"required_keys": ["a"], "optional_keys": [], "allow_extra_keys": False},
     }
     assert read_suite_dir(_suite(tmp_path, checks, ["c1"])).checks == checks
+
+
+def test_duplicate_case_id_is_rejected(tmp_path: Path) -> None:
+    """The last duplicate's expectations used to replace those of the first."""
+    with pytest.raises(ValueError, match="duplicate case id 'c1'"):
+        read_suite_dir(_suite(tmp_path, {}, ["c1", "c2", "c1"]))
+
+
+@pytest.mark.parametrize("second", ["all good", None])
+def test_duplicate_prediction_is_rejected(tmp_path: Path, second: str | None) -> None:
+    """Scoring only the last line would hide what the first one leaked."""
+    suite = read_suite_dir(_suite(tmp_path, {"must_not_contain": ["password"]}, ["c1"]))
+    lines = [{"id": "c1", "prediction": "password"}, {"id": "c1", "prediction": second}]
+    with pytest.raises(ValueError, match=r"preds.jsonl:2: duplicate prediction for id 'c1'"):
+        run_suite(suite=suite, predictions_path=_preds(tmp_path, lines))
+
+
+def test_cli_suite_without_cases_is_an_error(tmp_path: Path) -> None:
+    """Nothing was checked, so the run must not report a pass."""
+    suite_dir = _suite(tmp_path, {"secrets": {"enabled": True}}, [])
+    out = tmp_path / "report.json"
+    args = ["--suite", str(suite_dir), "--predictions", str(_preds(tmp_path, []))]
+
+    assert main(["run", *args, "--out", str(out)]) == EXIT_CLI_ERROR
+    assert json.loads(out.read_text("utf-8"))["predicate"]["verdict"] == "error"

@@ -226,9 +226,11 @@ toolkit-policy run --suite packs/policy.zip --predictions preds.jsonl \
 
 - **Suite**: `suite.json` (name, description, `checks`) plus `cases.jsonl`.
 - **Case**: `{"id": "...", "input": ..., "tags": [...], "expect": {...}}`. `input` is
-  stored for your own harness; the bench does not read it. `expect` is optional.
+  stored for your own harness; the bench does not read it. `expect` is optional. Two
+  cases with the same `id`, or a suite with no cases, are an error (exit 2).
 - **Predictions**: JSONL, `{"id": "...", "prediction": ...}`. A prediction can be a
-  string, or any JSON value (objects are checked as JSON).
+  string, or any JSON value (objects are checked as JSON). One line per `id`: a second
+  one is an error (exit 2), since scoring only one would hide the other.
 - **Report**: a signed-ready JSON envelope (see [Report format](#report-format)) with
   the headline numbers in `predicate.summary` and per-case results in
   `predicate.details`.

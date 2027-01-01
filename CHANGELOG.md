@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   check (`must_not_contian`, `"secrets": {"enable": true}`), JSON Schema keywords under
   `json_schema` (`required` instead of `required_keys`) or a string where a list belongs
   was ignored or misread, and every case passed. These suites now exit 2.
+- `run` exits 2 on a duplicate case id, a duplicate prediction id or a suite with no cases.
+  Only the last duplicate was scored, so an earlier leaky output or expectation went
+  unchecked, and an empty suite passed.
 
 ## [1.0.0] - 2026-09-26
 
