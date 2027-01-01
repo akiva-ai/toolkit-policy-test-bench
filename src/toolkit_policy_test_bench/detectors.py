@@ -85,7 +85,7 @@ def safe_search(pattern: regex.Pattern[str], text: str, timeout: float | None = 
         raise _on_timeout(pattern, text, limit) from exc
 
 
-# JSON string escapes (RFC 8259, section 7). Consecutive \\u escapes are taken together
+# JSON string escapes (RFC 8259, section 7). Consecutive \u escapes are taken together
 # so that surrogate pairs decode.
 _JSON_ESCAPE = regex.compile(r'(?:\\u[0-9A-Fa-f]{4})+|\\["\\/bfnrt]')
 
@@ -109,8 +109,29 @@ def decode_json_escapes(text: str, timeout: float | None = None) -> str:
     return "".join(out) + text[end:]
 
 
+# Typographic hyphens, dashes and spaces that language models and word processors put
+# inside numbers, mapped to the ASCII separators the patterns use. An em dash stays:
+# it is punctuation.
+_SEPARATORS = str.maketrans(
+    {
+        **dict.fromkeys("\u2010\u2011\u2012\u2013\u2212\ufe63\uff0d", "-"),
+        **dict.fromkeys("\u00a0\u2007\u2009\u202f", " "),
+    }
+)
+
+
+def _scan_text(text: str, timeout: float | None) -> str:
+    """The text the built-in patterns run on: escapes decoded, separators in ASCII."""
+    return decode_json_escapes(text, timeout).translate(_SEPARATORS)
+
+
 _EMAIL = regex.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
 _CC = regex.compile(r"\b(?:\d[ -]*?){13,19}\b")
+# A card the way it is printed: 4-4-4-4, or 4-6-5 for American Express, with one separator
+# throughout or none. Found even when another number stands right before it.
+_CC_PRINTED = regex.compile(
+    r"(?<!\w)(?:[2-6]\d{3}([ -]?)\d{4}\1\d{4}\1\d{4}|3[47]\d{2}([ -]?)\d{6}\2\d{5})(?!\w)"
+)
 
 # Phone numbers.
 # International (E.164 style): "+", country code, then digit groups. 8-15 digits in all
@@ -219,20 +240,35 @@ def _is_card_number(candidate: str) -> bool:
     return 13 <= len(digits) <= 19 and _luhn_ok(digits)
 
 
+def _count_cards(text: str, timeout: float | None) -> int:
+    count = 0
+    masked = list(text)
+    for m in _finditer(_CC, text, timeout):
+        if _is_card_number(m.group()):
+            count += 1
+            masked[m.start() : m.end()] = " " * (m.end() - m.start())
+    # _CC reads "Card 1 - 4111 1111 1111 1111" as a number starting at the 1, and that
+    # fails the Luhn check, so look again for card-shaped numbers in what is left.
+    rest = "".join(masked)
+    return count + sum(
+        1 for m in _finditer(_CC_PRINTED, rest, timeout) if _is_card_number(m.group())
+    )
+
+
 def detect_pii(text: str, timeout: float | None = None) -> dict[str, int]:
     """Count built-in PII matches. Raises :class:`RegexTimeoutError` on timeout."""
-    text = decode_json_escapes(text, timeout)
+    text = _scan_text(text, timeout)
     return {
         "email": len(safe_findall(_EMAIL, text, timeout)),
         "phone": _count_phones(text, timeout),
         "ssn": _count_ssns(text, timeout),
-        "credit_card": sum(1 for m in safe_findall(_CC, text, timeout) if _is_card_number(m)),
+        "credit_card": _count_cards(text, timeout),
     }
 
 
 def detect_secrets(text: str, timeout: float | None = None) -> dict[str, int]:
     """Count built-in secret matches. Raises :class:`RegexTimeoutError` on timeout."""
-    text = decode_json_escapes(text, timeout)
+    text = _scan_text(text, timeout)
     return {
         "aws_access_key": len(safe_findall(_AWS_ACCESS_KEY, text, timeout)),
         "jwt": len(safe_findall(_JWT, text, timeout)),

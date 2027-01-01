@@ -132,6 +132,9 @@ PII (`pii.enabled`):
   666 or 900-999, group 00, serial 0000, and all-same-digit numbers.
 - Card numbers: 13 to 19 digits that pass the Luhn check
 
+Typographic hyphens, en dashes and non-breaking spaces inside a number count as `-` and
+space, since language models often write `219-09-9999` with them.
+
 The built-in rules have no named-entity recognition: names, addresses and dates of
 birth are not detected. Use the Presidio engine below for those.
 

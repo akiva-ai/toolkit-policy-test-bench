@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{"reply": "key:\nAKIA..."}` the JSON escape puts an `n` right before the key, which
   hid keys, SSNs, cards and phone numbers, so the case passed. Affected object and array
   predictions, and strings holding JSON.
+- PII detection finds numbers written with typographic separators (U+2011 non-breaking
+  hyphen, en dash, non-breaking spaces), which language models often emit, and card
+  numbers with another number right before them (`Card 1 - 4111 ...`).
 
 ## [1.0.0] - 2026-09-26
 

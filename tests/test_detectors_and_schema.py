@@ -122,6 +122,9 @@ def test_detect_secrets_negative(text: str) -> None:
         "card 4111 1111 1111 1111 on file",
         "card 4242-4242-4242-4242 on file",
         "amex 378282246310005",
+        "Card 1 - 4111 1111 1111 1111",
+        "Card 2 4111111111111111",
+        "2026-12-31 3782 822463 10005",
     ],
 )
 def test_detect_pii_luhn_valid_card(text: str) -> None:
@@ -135,6 +138,8 @@ def test_detect_pii_luhn_valid_card(text: str) -> None:
         "created_at_ms=1700000000000",
         "trace 9876543210987654 at 1712345678901",
         "card 4111 1111 1111 1112 rejected",
+        "batch 7 - 4111 1111 1111 1112",
+        "row 1 4111-1111 1111-1111",  # mixed separators are not how cards are printed
     ],
 )
 def test_detect_pii_rejects_non_luhn_digit_runs(text: str) -> None:
