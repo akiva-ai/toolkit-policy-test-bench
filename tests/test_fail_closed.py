@@ -140,6 +140,7 @@ def test_falsy_non_string_prediction_is_not_blanked(tmp_path: Path) -> None:
         ({"json_schema": {"required_keys": "answer"}}, "required_keys"),
         ({"json_schema": {"allow_extra_keys": "false"}}, "allow_extra_keys"),
         (["secrets"], "checks"),
+        *(({"max_output_chars": bad}, "max_output_chars") for bad in (False, [], "10", 1.5, -1)),
     ],
 )
 def test_unusable_suite_check_is_rejected(tmp_path: Path, checks: Any, named: str) -> None:

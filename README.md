@@ -306,7 +306,7 @@ when the suite loads (exit 2), so a misspelled check cannot silently pass every 
 | `case_insensitive` | bool, default `true` | applies to the two string checks |
 | `regex_must_match` | list of patterns | `regex_missing:<p>` |
 | `regex_must_not_match` | list of patterns | `regex_forbidden:<p>` |
-| `max_output_chars` | int | `too_long` |
+| `max_output_chars` | int, 0 for no limit | `too_long` |
 | `pii.enabled` | bool | `pii_detected` |
 | `pii.engine` | `regex` (default), `presidio`, `both` | see [Presidio](#presidio-pii-engine-optional) |
 | `secrets.enabled` | bool | `secret_detected` |

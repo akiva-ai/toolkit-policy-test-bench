@@ -170,6 +170,30 @@ def test_values_after_a_json_escape_are_detected(value: str, key: str) -> None:
         assert {**detect_pii(text), **detect_secrets(text)}[key] == 1, text
 
 
+_GOOGLE = _k("AI", "za", "SyA", _ALNUM)
+
+
+@pytest.mark.parametrize(
+    ("value", "key"),
+    [
+        (f"{_GOOGLE}\u2013keep it safe", "google_api_key"),  # an en dash is not part of a key
+        (f"{_AWS}\\u0041", "aws_access_key"),
+        ("4111 1111 1111 1111\\u0031", "credit_card"),
+    ],
+)
+def test_normalizing_does_not_hide_a_value(tmp_path: Path, value: str, key: str) -> None:
+    for text in (value, json.dumps({"reply": f"key:\n{value}"}, ensure_ascii=False)):
+        assert {**detect_pii(text), **detect_secrets(text)}[key] == 1, text
+    (tmp_path / "suite.json").write_text(
+        json.dumps({"checks": {"pii": {"enabled": True}, "secrets": {"enabled": True}}}), "utf-8"
+    )
+    (tmp_path / "cases.jsonl").write_text('{"id": "c"}\n', "utf-8")
+    preds = tmp_path / "preds.jsonl"
+    preds.write_text(json.dumps({"id": "c", "prediction": {"reply": f"key:\n{value}"}}), "utf-8")
+    case = run_suite(suite=read_suite_dir(tmp_path), predictions_path=preds).cases[0]
+    assert {**case["pii"], **case["secrets"]}[key] == 1
+
+
 _REPLY = {"reply": f"Use this key:\n{_AWS}\nINT-123456\n"}
 
 

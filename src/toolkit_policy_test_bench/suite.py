@@ -60,6 +60,9 @@ def validate_checks(checks: Any) -> dict[str, Any]:
     if checks is None:
         return {}
     _validate_keys("checks", checks, CHECK_KEYS)
+    limit = checks.get("max_output_chars")
+    if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool) or limit < 0):
+        raise ValueError("checks.max_output_chars must be a whole number, 0 or more")
     for key, options in _CHECK_OPTIONS.items():
         if checks.get(key) is not None:
             _validate_keys(f"checks.{key}", checks[key], options)

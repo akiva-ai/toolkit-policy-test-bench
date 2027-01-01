@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -72,6 +73,17 @@ def test_verdict_is_not_read_from_an_earlier_steps_report(tmp_path: Path) -> Non
     missing, _ = _step(tmp_path, "imp", CMD="import", SOURCE="garak", INPUT_FILE="nope.jsonl")
 
     assert (missing["verdict"], missing["exit-code"]) == ("error", "2")
+
+
+def test_exit_4_without_a_report_is_not_a_pass(tmp_path: Path) -> None:
+    """A pack that does not verify exits 4, and without predictions writes no report."""
+    _step(tmp_path, "good", **_run_inputs("preds-good.jsonl"))
+    with zipfile.ZipFile(tmp_path / "bad.zip", "w") as zf:
+        zf.writestr("suite.json", "{}")
+
+    bad, _ = _step(tmp_path, "bad", CMD="run", SUITE="bad.zip", PREDICTIONS="nope.jsonl")
+
+    assert (bad["verdict"], bad["exit-code"]) == ("error", "4")
 
 
 def test_job_summary_is_not_an_earlier_steps_evidence(tmp_path: Path) -> None:

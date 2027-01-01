@@ -144,7 +144,9 @@ runs:
         # not verify: error) reads the verdict from the file.
         case "$code" in
           0) verdict="pass" ;;
-          4) verdict=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["predicate"]["verdict"])' "$OUT" 2>/dev/null || echo error) ;;
+          4) verdict=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["predicate"]["verdict"])' "$OUT" 2>/dev/null || echo error)
+            # Exit 4 is never a pass: this report is an earlier step's.
+            if [ "$verdict" = "pass" ]; then verdict="error"; fi ;;
           *) verdict="error" ;;
         esac
         {

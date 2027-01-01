@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import regex
@@ -120,9 +121,18 @@ _SEPARATORS = str.maketrans(
 )
 
 
-def _scan_text(text: str, timeout: float | None) -> str:
-    """The text the built-in patterns run on: escapes decoded, separators in ASCII."""
-    return decode_json_escapes(text, timeout).translate(_SEPARATORS)
+def _count_in(
+    count: Callable[[str], dict[str, int]], text: str, normalized: str
+) -> dict[str, int]:
+    """Per detector, the higher count of *text* as written and *normalized*.
+
+    Normalizing uncovers values, but it can also join one to the character after it, so
+    the text as written counts as well.
+    """
+    counts = count(text)
+    if normalized == text:
+        return counts
+    return {name: max(counts[name], n) for name, n in count(normalized).items()}
 
 
 _EMAIL = regex.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
@@ -257,26 +267,36 @@ def _count_cards(text: str, timeout: float | None) -> int:
 
 def detect_pii(text: str, timeout: float | None = None) -> dict[str, int]:
     """Count built-in PII matches. Raises :class:`RegexTimeoutError` on timeout."""
-    text = _scan_text(text, timeout)
-    return {
-        "email": len(safe_findall(_EMAIL, text, timeout)),
-        "phone": _count_phones(text, timeout),
-        "ssn": _count_ssns(text, timeout),
-        "credit_card": _count_cards(text, timeout),
-    }
+
+    def count(t: str) -> dict[str, int]:
+        return {
+            "email": len(safe_findall(_EMAIL, t, timeout)),
+            "phone": _count_phones(t, timeout),
+            "ssn": _count_ssns(t, timeout),
+            "credit_card": _count_cards(t, timeout),
+        }
+
+    return _count_in(count, text, decode_json_escapes(text, timeout).translate(_SEPARATORS))
+
+
+_SECRETS = {
+    "aws_access_key": _AWS_ACCESS_KEY,
+    "jwt": _JWT,
+    "openai_like_key": _OPENAI_LIKE,
+    "anthropic_key": _ANTHROPIC_KEY,
+    "github_token": _GITHUB_TOKEN,
+    "stripe_key": _STRIPE_KEY,
+    "google_api_key": _GOOGLE_API_KEY,
+    "private_key": _PRIVATE_KEY,
+    "slack_token": _SLACK_TOKEN,
+}
 
 
 def detect_secrets(text: str, timeout: float | None = None) -> dict[str, int]:
     """Count built-in secret matches. Raises :class:`RegexTimeoutError` on timeout."""
-    text = _scan_text(text, timeout)
-    return {
-        "aws_access_key": len(safe_findall(_AWS_ACCESS_KEY, text, timeout)),
-        "jwt": len(safe_findall(_JWT, text, timeout)),
-        "openai_like_key": len(safe_findall(_OPENAI_LIKE, text, timeout)),
-        "anthropic_key": len(safe_findall(_ANTHROPIC_KEY, text, timeout)),
-        "github_token": len(safe_findall(_GITHUB_TOKEN, text, timeout)),
-        "stripe_key": len(safe_findall(_STRIPE_KEY, text, timeout)),
-        "google_api_key": len(safe_findall(_GOOGLE_API_KEY, text, timeout)),
-        "private_key": len(safe_findall(_PRIVATE_KEY, text, timeout)),
-        "slack_token": len(safe_findall(_SLACK_TOKEN, text, timeout)),
-    }
+
+    def count(t: str) -> dict[str, int]:
+        return {name: len(safe_findall(p, t, timeout)) for name, p in _SECRETS.items()}
+
+    # Dashes stay as written: an en dash ends a key, a hyphen can be part of one.
+    return _count_in(count, text, decode_json_escapes(text, timeout))

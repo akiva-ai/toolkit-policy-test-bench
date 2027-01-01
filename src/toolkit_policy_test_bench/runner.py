@@ -73,7 +73,10 @@ def _as_text(pred: Any) -> str:
 
 
 def _detector_text(raw_pred: Any, pred: str) -> str:
-    """Text scanned for PII and secrets: JSON predictions have their escapes decoded."""
+    """Text for Presidio and custom detectors: JSON predictions have their escapes decoded.
+
+    The built-in detectors decode for themselves; decoding twice could hide a value.
+    """
     if isinstance(raw_pred, str):
         ok, obj = parse_json_from_prediction(raw_pred)
         if not ok or not isinstance(obj, (dict, list)):
@@ -272,7 +275,7 @@ def run_suite(
         if pii_on:
             try:
                 text = _detector_text(raw_pred, pred)
-                pii_hits = detect_pii(text) if pii_engine != "presidio" else {}
+                pii_hits = detect_pii(pred) if pii_engine != "presidio" else {}
                 if presidio_detect is not None:
                     add_counts(pii_hits, presidio_detect(text))
                 # Custom detectors add to (never overwrite) built-in counts.
@@ -288,7 +291,7 @@ def run_suite(
         if secrets_on:
             try:
                 text = _detector_text(raw_pred, pred)
-                secret_hits = detect_secrets(text)
+                secret_hits = detect_secrets(pred)
                 add_counts(secret_hits, plugins.run_secrets(text))
             except RegexTimeoutError:
                 failures.append("secret_scan_timeout")

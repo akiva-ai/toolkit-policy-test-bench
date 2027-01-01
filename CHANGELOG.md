@@ -34,7 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   numbers with another number right before them (`Card 1 - 4111 ...`).
 - A suite's `checks` are validated when it loads, as `expect` already was. A misspelled
   check (`must_not_contian`, `"secrets": {"enable": true}`), JSON Schema keywords under
-  `json_schema` (`required` instead of `required_keys`) or a string where a list belongs
+  `json_schema` (`required` instead of `required_keys`), a `max_output_chars` that is not
+  a whole number or a string where a list belongs
   was ignored or misread, and every case passed. These suites now exit 2.
 - `run` exits 2 on a duplicate case id, a duplicate prediction id or a suite with no cases.
   Only the last duplicate was scored, so an earlier leaky output or expectation went
