@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PII detection finds numbers written with typographic separators (U+2011 non-breaking
   hyphen, en dash, non-breaking spaces), which language models often emit, and card
   numbers with another number right before them (`Card 1 - 4111 ...`).
+- A suite's `checks` are validated when it loads, as `expect` already was. A misspelled
+  check (`must_not_contian`, `"secrets": {"enable": true}`), JSON Schema keywords under
+  `json_schema` (`required` instead of `required_keys`) or a string where a list belongs
+  was ignored or misread, and every case passed. These suites now exit 2.
 
 ## [1.0.0] - 2026-09-26
 

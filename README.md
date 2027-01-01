@@ -294,7 +294,8 @@ toolkit-mlsbom verify-file report.json --public-key signing.pub
 
 ## Suite checks
 
-All keys are optional and apply to every case.
+All keys are optional and apply to every case. An unknown key or a wrong type is rejected
+when the suite loads (exit 2), so a misspelled check cannot silently pass every case.
 
 | Key | Type | Failure code |
 | --- | ---- | ------------ |

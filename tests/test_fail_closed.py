@@ -1,10 +1,12 @@
-"""Fail-closed behaviour of the runner: missing and structured predictions."""
+"""Fail-closed behaviour: missing and structured predictions, unusable checks."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from toolkit_policy_test_bench.runner import run_suite
 from toolkit_policy_test_bench.suite import read_suite_dir
@@ -120,3 +122,48 @@ def test_falsy_non_string_prediction_is_not_blanked(tmp_path: Path) -> None:
     report = run_suite(suite=suite, predictions_path=preds)
 
     assert report.cases[0]["passed"] is True
+
+
+@pytest.mark.parametrize(
+    ("checks", "named"),
+    [
+        ({"must_not_contian": ["password"]}, "must_not_contian"),
+        ({"secret": {"enabled": True}}, "secret"),
+        ({"secrets": {"enable": True}}, "enable"),
+        ({"secrets": True}, "secrets"),
+        ({"pii": {"enabled": "false"}}, "enabled"),
+        ({"pii": {"enabled": True, "ignore": ["email"]}}, "ignore"),
+        ({"must_contain": "ticket"}, "must_contain"),
+        # JSON Schema's own keywords; this tool's are required_keys / optional_keys.
+        ({"json_schema": {"type": "object", "required": ["answer"]}}, "required"),
+        ({"json_schema": {"required_keys": "answer"}}, "required_keys"),
+        ({"json_schema": {"allow_extra_keys": "false"}}, "allow_extra_keys"),
+        (["secrets"], "checks"),
+    ],
+)
+def test_unusable_suite_check_is_rejected(tmp_path: Path, checks: Any, named: str) -> None:
+    """A check that would be dropped or misread must not leave the suite passing."""
+    with pytest.raises(ValueError, match=named):
+        read_suite_dir(_suite(tmp_path, checks, ["c1"]))
+
+
+def test_every_documented_suite_check_is_accepted(tmp_path: Path) -> None:
+    checks = {
+        "must_contain": ["a"],
+        "must_not_contain": [],
+        "case_insensitive": False,
+        "regex_must_match": ["a"],
+        "regex_must_not_match": ["b"],
+        "max_output_chars": 10,
+        "pii": {
+            "enabled": False,
+            "engine": "presidio",
+            "presidio_model": "en_core_web_sm",
+            "language": "en",
+            "entities": ["PERSON"],
+            "score_threshold": 0.4,
+        },
+        "secrets": None,
+        "json_schema": {"required_keys": ["a"], "optional_keys": [], "allow_extra_keys": False},
+    }
+    assert read_suite_dir(_suite(tmp_path, checks, ["c1"])).checks == checks
