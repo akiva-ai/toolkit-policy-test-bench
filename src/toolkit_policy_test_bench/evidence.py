@@ -24,7 +24,7 @@ SUPPORTED_KINDS = ("policy.run", "policy.import")
 # A check that could not complete counts as a failure of what it was checking.
 _INCOMPLETE = {
     "pii_scan_timeout": "pii_detected",
-    "secret_scan_timeout": "secret_detected",
+    "secret_scan_timeout": "secret_detected",  # nosec B105 - failure codes, not a secret
     "refusal_undetermined": "refusal_missing",
 }
 
