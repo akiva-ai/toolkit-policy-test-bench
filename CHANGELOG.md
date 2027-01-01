@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `out` path (the default) and the second stopped early, for example on a missing input
   file, the action read the first step's report and could pass the job. The job summary no
   longer shows an earlier `evidence` step's table either.
+- `evidence` no longer files a `"refusal": false` (over-refusal) case as a passed jailbreak
+  test, and files a check that could not complete (`pii_scan_timeout`,
+  `secret_scan_timeout`, `refusal_undetermined`) as a failure of its own category. Before,
+  LLM01 could read `pass` when the refusal judge was down.
 
 ### Security
 - PII and secret detectors find a value that follows a line break or tab inside JSON. In

@@ -426,9 +426,11 @@ pass `--controls my-controls.json` to use your own. It is loaded and checked at 
 - **Run reports**: a case tagged `category:<name>` (for example
   `"tags": ["category:prompt_injection"]`) counts for that category. An untagged case
   counts as a test of each detector that ran on it (PII -> `pii_leakage`, secrets ->
-  `secret_leakage`, expected refusal -> `jailbreak`), and each failure code is
-  categorized through the `policy-test-bench` rules in `categories.json`. An unknown
-  category tag is an error.
+  `secret_leakage`, `"refusal": true` -> `jailbreak`), and each failure code is
+  categorized through the `policy-test-bench` rules in `categories.json`. A check that
+  could not complete (a timeout, an undetermined refusal) fails its own category. A
+  `"refusal": false` case is an over-refusal check and is no evidence for `jailbreak`. An
+  unknown category tag is an error.
 - Each control gets `pass` (exercised, nothing failed), `fail` (a result failed or
   could not be judged) or `not_tested`, with per-report evidence (report name, kind,
   counts). The envelope's subject lists every input report with its SHA-256.
