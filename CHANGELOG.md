@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+### Fixed
+- GitHub Action: the verdict comes from the run's own exit code. When two steps shared an
+  `out` path (the default) and the second stopped early, for example on a missing input
+  file, the action read the first step's report and could pass the job. The job summary no
+  longer shows an earlier `evidence` step's table either.
+
 ## [1.0.0] - 2026-09-26
 
 First release on PyPI (published 2026-10-02): `pip install toolkit-policy-test-bench`.

@@ -130,6 +130,8 @@ runs:
             ;;
         esac
 
+        # An earlier step of the same job may have left its summary here.
+        rm -f "$RUNNER_TEMP/policy-summary.md" "$RUNNER_TEMP/policy-summary.txt"
         if [ "$CMD" = "evidence" ]; then
           toolkit-policy "${args[@]}" --format markdown > "$RUNNER_TEMP/policy-summary.md"
         else
@@ -137,10 +139,14 @@ runs:
         fi
         code=$?
 
-        verdict="error"
-        if [ -f "$OUT" ]; then
-          verdict=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["predicate"]["verdict"])' "$OUT" 2>/dev/null || echo error)
-        fi
+        # The exit code decides. A command that stops early writes no report, and "$OUT" may
+        # still hold the "pass" of an earlier step, so only exit 4 (fail, or a pack that did
+        # not verify: error) reads the verdict from the file.
+        case "$code" in
+          0) verdict="pass" ;;
+          4) verdict=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["predicate"]["verdict"])' "$OUT" 2>/dev/null || echo error) ;;
+          *) verdict="error" ;;
+        esac
         {
           echo "report=$OUT"
           echo "verdict=$verdict"
